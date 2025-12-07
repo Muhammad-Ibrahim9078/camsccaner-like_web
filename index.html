@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Ultimate Page Cleaner – PDF + JPG/PNG</title>
+
+<!-- ✅ Tailwind CSS CDN -->
+<script src="https://cdn.tailwindcss.com"></script>
+
+<style>
+    canvas {
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+        margin-bottom: 20px;
+        max-width: 100%;
+    }
+</style>
+
+</head>
+<body class="bg-gray-100">
+
+<div class="max-w-4xl mx-auto mt-10 p-6 bg-white shadow-xl rounded-xl">
+
+    <h2 class="text-3xl font-bold text-gray-800 mb-6 text-center">
+        Ultimate Page Cleaner <span class="text-blue-600">(PDF + JPG/PNG)</span>
+    </h2>
+
+    <div class="flex flex-col items-center space-y-4 mb-6">
+
+        <!-- Upload Input -->
+        <input 
+            type="file" 
+            id="file" 
+            accept="application/pdf, image/*"
+            class="block w-full text-gray-700 bg-gray-50 border border-gray-300 rounded-lg cursor-pointer p-3"
+        />
+
+        <!-- Action Buttons -->
+        <div class="flex space-x-4">
+            <button onclick="downloadAllImages()"
+                class="px-6 py-3 bg-blue-600 text-white rounded-lg shadow hover:bg-blue-700 transition">
+                Download All JPG
+            </button>
+
+            <button onclick="downloadPDF()"
+                class="px-6 py-3 bg-green-600 text-white rounded-lg shadow hover:bg-green-700 transition">
+                Download Cleaned PDF
+            </button>
+        </div>
+    </div>
+
+    <!-- Preview Section -->
+    <div id="preview" class="grid grid-cols-1 md:grid-cols-2 gap-6"></div>
+
+</div>
+
+<!-- PDF Libraries -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.14.305/pdf.min.js"></script>
+
+<script>
+let cleanedCanvases = [];
+
+/*------------------ File Handler ------------------*/
+document.getElementById("file").addEventListener("change", function(e){
+    const file = e.target.files[0];
+    cleanedCanvases = [];
+    document.getElementById("preview").innerHTML = "";
+
+    if (!file) return;
+
+    if (file.type === "application/pdf") {
+        processPDF(file);
+    } else {
+        processImage(file);
+    }
+});
+
+/*------------------ Process Image ------------------*/
+function processImage(file) {
+    const img = new Image();
+    img.onload = () => {
+
+        const canvas = createCanvas(img.width, img.height);
+        const ctx = canvas.getContext("2d");
+
+        ctx.drawImage(img, 0, 0);
+        cleanCanvas(ctx, canvas);
+
+        cleanedCanvases.push(canvas);
+        document.getElementById("preview").appendChild(canvas);
+    };
+    img.src = URL.createObjectURL(file);
+}
+
+/*------------------ Process PDF ------------------*/
+async function processPDF(file) {
+    const fr = new FileReader();
+
+    fr.onload = async function() {
+        const typedArray = new Uint8Array(this.result);
+        const pdf = await pdfjsLib.getDocument(typedArray).promise;
+
+        for (let i = 1; i <= pdf.numPages; i++) {
+            const page = await pdf.getPage(i);
+            const viewport = page.getViewport({ scale: 2 });
+
+            const canvas = createCanvas(viewport.width, viewport.height);
+            const ctx = canvas.getContext("2d");
+
+            await page.render({ canvasContext: ctx, viewport }).promise;
+
+            cleanCanvas(ctx, canvas);
+
+            cleanedCanvases.push(canvas);
+            document.getElementById("preview").appendChild(canvas);
+        }
+    };
+
+    fr.readAsArrayBuffer(file);
+}
+
+/*------------------ Clean Function ------------------*/
+function cleanCanvas(ctx, canvas) {
+    let imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    let data = imgData.data;
+
+    for (let i = 0; i < data.length; i += 4) {
+
+        let gray = (data[i] + data[i+1] + data[i+2]) / 3;
+
+        gray += 45;
+        gray *= 1.25;
+
+        gray = Math.min(255, Math.max(0, gray));
+
+        data[i] = data[i+1] = data[i+2] = gray;
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+}
+
+/*------------------ Canvas Helper ------------------*/
+function createCanvas(w, h) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    return c;
+}
+
+/*------------------ Download JPG ------------------*/
+function downloadAllImages() {
+    cleanedCanvases.forEach((canvas, i) => {
+        const link = document.createElement("a");
+        link.download = `clean_page_${i+1}.jpg`;
+        link.href = canvas.toDataURL("image/jpeg");
+        link.click();
+    });
+}
+
+/*------------------ Download PDF ------------------*/
+function downloadPDF() {
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ orientation: "portrait", unit: "px", format: "a4" });
+
+    cleanedCanvases.forEach((canvas, index) => {
+        const img = canvas.toDataURL("image/jpeg", 1.0);
+        if (index !== 0) pdf.addPage();
+
+        pdf.addImage(img, "JPEG", 0, 0,
+            pdf.internal.pageSize.getWidth(),
+            pdf.internal.pageSize.getHeight()
+        );
+    });
+
+    pdf.save("cleaned.pdf");
+}
+</script>
+
+</body>
+</html>
